@@ -31,7 +31,11 @@ class DoublyLinkedList:
         self._size = 0
 
     def insert_front(self, data):
-        """맨 앞에 넣고, 만들어진 노드를 돌려준다."""
+        """맨 앞에 새 노드를 만들어 넣고, 그 노드를 돌려준다.
+
+        LRU 리스트에서는 방금 저장한 키를 맨 앞(가장 최근)에 둘 때,
+        해시맵 체인에서는 버킷에 새 항목을 이어 달 때 쓴다.
+        """
         return self._link_after(self._head, Node(data))
 
     def insert_back(self, data):
@@ -64,7 +68,17 @@ class DoublyLinkedList:
     def move_to_front(self, node):
         """노드를 맨 앞으로 옮긴다. 노드 객체는 그대로 재사용한다."""
         self.remove_node(node)
-        self._link_after(self._head, node)
+        self.attach_front(node)
+
+    def attach_front(self, node):
+        """떼어 낸 노드를 새로 만들지 않고 그대로 맨 앞에 단다. O(1)
+
+        다른 리스트에서 떼어 낸 노드도 받는다. 해시맵이 버킷을 늘릴 때
+        체인 노드를 새 버킷으로 옮기는 데 쓴다.
+        """
+        if node.prev is not None or node.next is not None:
+            raise ValueError("node is still linked")
+        return self._link_after(self._head, node)
 
     def last_node(self):
         """맨 뒤 노드를 꺼내지 않고 돌려준다. 비어 있으면 None."""

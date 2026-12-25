@@ -71,6 +71,17 @@ class DoublyLinkedListTest(unittest.TestCase):
             linked.remove_node(first)
         self.assertEqual(middle.data, "b")
 
+    def test_attach_front_reuses_node(self):
+        source, target = DoublyLinkedList(), DoublyLinkedList()
+        node = source.insert_front("a")
+        with self.assertRaises(ValueError):
+            target.attach_front(node)  # 아직 다른 리스트에 달려 있다
+        source.remove_node(node)
+        target.insert_front("b")
+        self.assertIs(target.attach_front(node), node)
+        self.check(source, [])
+        self.check(target, ["a", "b"])
+
 
 class HashMapTest(unittest.TestCase):
     def test_put_get_overwrite_remove(self):
@@ -93,6 +104,20 @@ class HashMapTest(unittest.TestCase):
         self.assertEqual(table.bucket_count(), 16)
         for i in range(7):
             self.assertEqual(table.get("k{}".format(i)), i)
+
+    def test_resize_moves_same_nodes(self):
+        """버킷을 늘려도 체인 노드를 새로 만들지 않고 옮기기만 한다."""
+        table = HashMap()
+        keys = ["k{}".format(i) for i in range(6)]
+        for key in keys:
+            table.put(key, key)
+        before = [table._find(hash_key(key), key) for key in keys]
+        table.put("k6", "k6")
+        self.assertEqual(table.bucket_count(), 16)
+        for key, node in zip(keys, before):
+            self.assertIs(table._find(hash_key(key), key), node)
+            self.assertIn(node, list(table._buckets[hash_key(key) % 16].nodes()))
+        self.assertEqual(sum(len(c) for c in table._buckets if c is not None), 7)
 
     def test_collisions_in_one_bucket(self):
         """같은 버킷에 들어가는 키만 골라 넣어도 서로 섞이지 않는다."""

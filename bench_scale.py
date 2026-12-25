@@ -3,6 +3,7 @@
 실행: python3 bench_scale.py
 """
 
+import gc
 import time
 import tracemalloc
 
@@ -22,24 +23,39 @@ def milliseconds(run):
     return (time.perf_counter() - start) * 1000
 
 
+class GcTimer:
+    """파이썬이 안 쓰는 객체를 정리(GC)하느라 멈춘 시간 중 가장 긴 것을 기록한다."""
+
+    def __init__(self):
+        self.started = 0
+        self.longest = 0
+
+    def __call__(self, phase, info):
+        if phase == "start":
+            self.started = time.perf_counter()
+        else:
+            self.longest = max(self.longest, (time.perf_counter() - self.started) * 1000)
+
+
 def set_latency():
-    """SET을 한 번씩 재서 평균과 가장 느린 한 번을 찾는다. 가장 느린 것은 버킷 확장이다."""
+    """SET을 한 번씩 재서 평균, 마지막 버킷 확장, 가장 긴 GC 시간을 찾는다."""
+    gc_timer = GcTimer()
+    gc.callbacks.append(gc_timer)
     store = Store()
     total = 0
-    slowest = 0
-    slowest_at = 0
+    resize_time = 0
     resize_at = 0
     for i in range(COUNT):
         before = store._map.bucket_count()
         elapsed = milliseconds(lambda: store.set(key_name(i), "value"))
         total += elapsed
         if store._map.bucket_count() != before:
-            resize_at = i + 1
-        if elapsed > slowest:
-            slowest, slowest_at = elapsed, i + 1
+            resize_time, resize_at = elapsed, i + 1
+    gc.callbacks.remove(gc_timer)
     print("SET 평균              {:.4f} ms".format(total / COUNT))
-    print("SET 최대              {:.1f} ms ({}번째 SET)".format(slowest, slowest_at))
-    print("마지막 버킷 확장      {}번째 SET, 버킷 {}개".format(resize_at, store._map.bucket_count()))
+    print("마지막 버킷 확장      {:.1f} ms ({}번째 SET, 버킷 {}개로)".format(
+        resize_time, resize_at, store._map.bucket_count()))
+    print("가장 긴 GC            {:.1f} ms".format(gc_timer.longest))
     return store
 
 

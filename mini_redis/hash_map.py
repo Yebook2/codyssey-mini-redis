@@ -1,6 +1,7 @@
 """체이닝 방식 해시맵.
 
-버킷은 고정 길이 배열이고, 같은 버킷에 모인 항목은 이중 연결 리스트로 잇는다.
+버킷은 고정 길이 배열이고, 같은 버킷에 모인 항목은 직접 만든 이중 연결 리스트를
+재사용해 잇는다. 버킷을 늘릴 때도 체인의 노드를 새로 만들지 않고 그대로 옮긴다.
 """
 
 from .doubly_linked_list import DoublyLinkedList
@@ -70,7 +71,7 @@ class HashMap:
         node = self._find(hash_value, key)
         if node is None:
             return False
-        self._buckets[hash_value % self._bucket_count].remove_node(node)
+        self._buckets[self._bucket_index(hash_value)].remove_node(node)
         self._size -= 1
         return True
 
@@ -96,9 +97,17 @@ class HashMap:
         """버킷 하나에 평균 몇 개가 들어 있는지."""
         return self._size / self._bucket_count
 
+    def _bucket_index(self, hash_value):
+        """해시를 버킷 번호로 바꾼다.
+
+        해시는 0 ~ 약 42억이고 버킷은 8개뿐이므로 나머지로 범위를 줄인다.
+        예: 해시가 29이고 버킷이 8개면 29 % 8 = 5번, 16개로 늘면 29 % 16 = 13번.
+        """
+        return hash_value % self._bucket_count
+
     def _find(self, hash_value, key):
         """키가 들어 있는 체인 노드를 찾는다. 없으면 None."""
-        chain = self._buckets[hash_value % self._bucket_count]
+        chain = self._buckets[self._bucket_index(hash_value)]
         if chain is None:
             return None
         for node in chain.nodes():
@@ -109,20 +118,29 @@ class HashMap:
 
     def _chain_for(self, hash_value):
         """해시에 해당하는 체인. 처음 쓰는 버킷이면 이때 만든다."""
-        index = hash_value % self._bucket_count
+        index = self._bucket_index(hash_value)
         if self._buckets[index] is None:
             self._buckets[index] = DoublyLinkedList()
         return self._buckets[index]
 
     def _resize(self, new_count):
-        """버킷 수를 바꾸고 모든 항목을 새 위치로 옮긴다. O(n)"""
+        """버킷 수를 바꾸고 모든 체인 노드를 새 버킷으로 옮긴다(리해시). O(n)
+
+        1. 새 크기의 빈 버킷 배열을 만든다.
+        2. 옛 버킷을 0번부터 돌며 체인의 노드를 하나씩 떼어 낸다.
+        3. 저장해 둔 해시로 새 버킷 번호를 구해, 떼어 낸 노드를 그대로 이어 단다.
+
+        노드와 항목은 새로 만들지 않고 prev/next만 바꾼다.
+        버킷 수가 달라지면 나머지도 달라지므로 모든 노드를 다시 확인해야 한다.
+        """
         old_buckets = self._buckets
         self._bucket_count = new_count
         self._buckets = [None] * new_count
         for chain in old_buckets:
             if chain is not None:
-                for pair in chain:
-                    self._chain_for(pair.hash).insert_front(pair)
+                for node in chain.nodes():
+                    chain.remove_node(node)
+                    self._chain_for(node.data.hash).attach_front(node)
 
     def __len__(self):
         return self._size

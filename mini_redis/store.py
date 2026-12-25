@@ -55,13 +55,20 @@ class Store:
     # ---- 기본 명령 ----
 
     def set(self, key, value):
-        """값을 저장한다. 기존 TTL은 지우고, 넘친 만큼 오래된 키를 제거한다."""
+        """값을 저장한다. 기존 TTL은 지우고, 넘친 만큼 오래된 키를 제거한다.
+
+        순서: 만료 정리 -> OOM 검사 -> 저장 -> used_memory 갱신 -> LRU 제거
+        새 키를 맨 앞에 둔 다음에 제거하므로, 맨 뒤부터 지워도 방금 넣은 키는 남는다.
+        """
+        # 1. 만료된 키를 먼저 비워, 살아 있는 키가 괜히 제거되지 않게 한다.
         self.purge_expired()
+        # 2. 혼자서도 못 들어가는 항목은 저장하기 전에 거절한다.
         size = entry_size(key, value)
         if self.maxmemory > 0 and size > self.maxmemory:
             # 아무것도 건드리기 전에 거절하므로 기존 값은 그대로 남는다.
             raise OutOfMemoryError()
 
+        # 3. 저장하고 used_memory를 바로 맞춘다. 4번의 제거 조건이 이 값을 본다.
         node = self._map.get(key)
         if node is None:
             self._map.put(key, self._lru.insert_front(Entry(key, value, size)))
@@ -73,10 +80,15 @@ class Store:
             entry.value = value
             entry.size = size
             self._lru.move_to_front(node)
+        # 4. 넘친 만큼 제거한다.
         self._evict()
 
     def get(self, key):
-        """값을 돌려주고 최근에 쓴 키로 표시한다. 없으면 None."""
+        """값을 돌려주고 최근에 쓴 키로 표시한다. 없으면 None.
+
+        순서: 만료 확인과 삭제 -> 키 찾기 -> LRU 갱신 -> 값 반환
+        만료된 키는 첫 단계에서 지워지므로 LRU를 갱신하지 않고 None이 된다.
+        """
         node = self._live_node(key)
         if node is None:
             return None
@@ -149,11 +161,15 @@ class Store:
         return self._map.get(key)
 
     def _evict(self):
-        """used_memory가 maxmemory 이하가 될 때까지 LRU 리스트의 뒤에서부터 지운다."""
+        """used_memory가 maxmemory 이하가 될 때까지 LRU 리스트의 뒤에서부터 지운다.
+
+        GET이나 SET을 할 때마다 그 키를 맨 앞으로 옮기므로,
+        맨 뒤에는 항상 가장 오래 쓰지 않은 키가 있다.
+        """
         if self.maxmemory == 0:
             return
         while self.used_memory > self.maxmemory:
-            self._delete_node(self._lru.last_node())
+            self._delete_node(self._lru.last_node())  # 여기서 used_memory가 줄어든다
             self.evicted_keys += 1
 
     def _delete_node(self, node):
